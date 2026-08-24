@@ -1,0 +1,10 @@
+# python env / caches
+.venv/
+__pycache__/
+*.pyc
+
+# generated ring STLs (rebuild with ./build.sh <diagram.txt>)
+*.stl
+
+# generated / design-source puzzles (the tracked bands_example.xmpuzzle stays)
+*.xmpuzzle
