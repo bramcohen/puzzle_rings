@@ -147,9 +147,26 @@ def gen(i,do_puff=True):
     for p in pieces[1:]: o=o+p
     c=max((m-o).decompose(),key=av)
     return puff(c,PUFF) if do_puff else c
+def separate_selfcontacts(tm, eps=1e-4, push=2e-3):
+    """The morphological close (puff) can seal a narrow concave gap into a
+    zero-thickness self-contact: two topologically-distinct surface sheets at the
+    same coordinates. That is a valid watertight 2-manifold, but STL float
+    precision collapses the coincident vertices and a slicer then merges the two
+    sheets into a non-manifold edge. Welding them shut only works when the sheets
+    are triangulated identically (they usually aren't), so instead we keep them
+    distinct: nudge ONLY the coincident-but-distinct vertices apart by `push`
+    (a few microns, invisible). Shared vertices are single array entries, so every
+    real welded edge is untouched."""
+    from scipy.spatial import cKDTree
+    v=tm.vertices.copy()
+    inv=sorted({x for pr in cKDTree(v).query_pairs(r=eps) for x in pr})
+    if inv:
+        v[inv]+=np.random.default_rng(len(inv)).normal(0.0, push, (len(inv),3))
+        tm=tm.copy(); tm.vertices=v
+    return tm
+
 if __name__=="__main__":
     i=int(sys.argv[1]); out=sys.argv[2]
-    c=gen(i); bent=bend_mf(c,flat_uc(c))
-    bent=bent.rotate([0.0,-90.0,0.0])   # stand the ring up: weave front (+X) -> +Z
-    mf2tm(bent).export(out,file_type='stl_ascii')
+    c=gen(i); bent=bend_mf(c,flat_uc(c)).rotate([0.0,-90.0,0.0])  # stand the ring up
+    separate_selfcontacts(mf2tm(bent)).export(out,file_type='stl_ascii')
     print(f"band{i} vol={av(bent):.0f} GAP={GAP} PUFF={PUFF} FOOT={FOOT} -> {out}")
