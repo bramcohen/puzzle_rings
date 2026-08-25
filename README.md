@@ -60,6 +60,9 @@ always leaves a smaller traditional ring inside.
   *holistic* move, which is where the name comes from.
 - **Marriage & Engagement** (6 bands) — two separate puzzle-ring designs, a
   marriage band and an engagement band, interleaved into one ring.
+- **Zack ring** A challenging design where the bands loosen one at a time which
+  both makes it challenging to solve and not come apart accidentally. The other
+  designs mostly try to scramble as easily as possible.
 
 ## Solving
 
