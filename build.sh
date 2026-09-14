@@ -19,12 +19,13 @@ DIAGRAM="${1:?usage: ./build.sh <diagram.txt>}"
 [ -f "$DIAGRAM" ] || { echo "no such diagram: $DIAGRAM" >&2; exit 1; }
 export DIAGRAM
 export GAP="${GAP:-0.3}" PUFF="${PUFF:-0.8}" FOOT="${FOOT:-0.38}"
+export STAND="${STAND:-1}" STAND_DEG="${STAND_DEG:-45}"   # flat print stand on the back
 
 NAME="$(basename "$DIAGRAM")"; NAME="${NAME%.*}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 N=$("$PY" -c "import genfull;print(genfull.NBANDS)")
-echo "$NAME: $N bands (GAP=$GAP PUFF=$PUFF FOOT=$FOOT) ..."
+echo "$NAME: $N bands (GAP=$GAP PUFF=$PUFF FOOT=$FOOT STAND=$STAND/$STAND_DEG) ..."
 for i in $(seq 0 $((N-1))); do
   ( for att in 1 2 3; do "$PY" genfull.py "$i" "$TMP/ring$i.stl" && break; done ) &
 done

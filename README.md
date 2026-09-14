@@ -95,7 +95,11 @@ It generates every band in parallel (into a temporary directory) and writes the
 assembled ring to `<diagram>.stl`. The script uses `./.venv/bin/python` by
 default; to use a different interpreter that already has the dependencies, run
 `PY=/path/to/python ./build.sh <diagram.txt>`. Three environment variables
-(`GAP`, `PUFF`, `FOOT`) tune the clearances — see the header of `genfull.py`.
+(`GAP`, `PUFF`, `FOOT`) tune the clearances, and `STAND`/`STAND_DEG` control the
+flat print stand on the back — see the header of `genfull.py`.
+
+Print it standing up, exactly as exported: the flat on the back goes on the
+build plate and nothing on the underside is shallower than 45°.
 
 ## How it works
 
@@ -111,6 +115,14 @@ default; to use a different interpreter that already has the dependencies, run
 4. **Bend & assemble** — each band's tails are extended to wrap the back of the
    ring, then it is bent onto the ring radius (`ring_bend.py`). All the bands are
    concatenated into `<diagram>.stl`.
+5. **Print stand** — the ring prints standing on its back, which would rest on
+   a line with the whole bottom overhanging. So the bend's radial map pushes the
+   band's outer face out at the back onto a flat tangent to the very bottom and,
+   on each side, a plane tangent to the ring where it is already `STAND_DEG`
+   (45°) steep, meeting the flat at that angle (an octagon-like section).
+   Nothing on the bottom is then shallower than 45°, so it needs no support.
+   Being part of the bend, it keeps each band's rounded edges and its gap to
+   the neighbours; `STAND=0` turns it off.
 
 ## Design parameters
 

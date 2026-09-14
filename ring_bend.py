@@ -29,6 +29,23 @@ BULGE_POW = 3
 WEAVE_DEG = 104.5             # arc the weave subtends at the front
 U_MIN, U_MAX = 9.5, 48.5      # fallback weave span; genfull derives per diagram
 W_CENTER = 0.0                # axial midline of the weave; genfull sets per diagram
+# Print stand (genfull sets these). The ring prints standing on its back, so
+# the outer bound of the band there is replaced by a flat tangent to the very
+# bottom plus, on each side, a plane tangent to the ring where its surface is
+# already STAND_DEG steep -- the section becomes part of an octagon and
+# nothing on the bottom is shallower than STAND_DEG. It is done entirely in
+# the radial map: the band's outer face (at OUTER_FRAC of the thickness) is
+# sent onto those planes, the inner face stays put. None = plain ring.
+STAND_DEG  = None
+OUTER_FRAC = 1.0   # the band's outer face sits at this fraction of the nominal thickness (genfull: 1-GAP/8)
+INNER_FRAC = 0.0   # ... and its inner face at this one (genfull: GAP/8); the stand stretches only between them
+# The band's two tails overlap at the back and are unioned there. With the
+# stand both carry the same planes, and a union of nearly-coplanar faces from
+# two triangulations pinches. So the outer bound gets a V of depth SEAM_MM
+# across the overlap (+-SEAM_DEG of the back): each tail's outer face is
+# pushed out where the other tail ends and pulled in where it ends itself, so
+# the two cross once, transversally, and each tail's end is buried in the other.
+SEAM_MM, SEAM_DEG = 0.03, 3.0
 
 # Minkowski ball: a level-2 icosphere (162 vertices), ~2% support error.
 def _unit_ball_points():
@@ -60,6 +77,51 @@ def ball(r):
 # --------------------------------------------
 
 def h_of(th):  return H_BACK + (H_FRONT-H_BACK)*(1+np.cos(th))/2
+
+_stand = {}
+def stand_planes():
+    """(Ro, d, phi0, tp_tangent, tp_crease) of the stand for the current
+    parameters: the base plane is at distance Ro (the outer face's radius at
+    the back), the side planes have normal phi0 = STAND_DEG from straight down
+    and distance d, tangent to the outer face where its normal is phi0."""
+    key = (R_IN, H_BACK, H_FRONT, STAND_DEG, OUTER_FRAC)
+    if key in _stand: return _stand[key]
+    ra = lambda tp: R_IN + OUTER_FRAC*h_of(math.pi+tp)     # outer face, tp = angle from the bottom
+    def nang(tp, eps=1e-5):                                # angle of its outward normal from straight down
+        r = ra(tp); rp = (ra(tp+eps)-ra(tp-eps))/(2*eps)
+        return math.atan2(-(rp*math.cos(tp)-r*math.sin(tp)), rp*math.sin(tp)+r*math.cos(tp))
+    def bisect(f, a, b):
+        for _ in range(80):
+            m = (a+b)/2
+            if f(a)*f(m) <= 0: b = m
+            else: a = m
+        return (a+b)/2
+    phi0 = math.radians(STAND_DEG)
+    tp0 = bisect(lambda t: nang(t)-phi0, 1e-6, math.pi/2-1e-6)
+    Ro = ra(0.0); d = ra(tp0)*math.cos(phi0-tp0)
+    tpc = bisect(lambda t: Ro/math.cos(t) - d/math.cos(phi0-t), 1e-6, tp0)
+    _stand[key] = (Ro, d, phi0, tp0, tpc)
+    return _stand[key]
+
+def stand_r(th):
+    """radius of the stand surface at ring angle th: the base plane out to the
+    crease, the side plane from there to its tangency, 0 beyond (a tangent
+    plane of a convex profile lies outside it on BOTH sides of the tangent
+    point, so the planes must stop exactly there)"""
+    Ro, d, phi0, tp0, tpc = stand_planes()
+    a = np.abs((np.asarray(th, float) % (2*math.pi)) - math.pi)   # |angle from the bottom|
+    return np.where(a <= tpc, Ro/np.cos(np.minimum(a, tpc)),
+                    np.where(a <= tp0, d/np.cos(phi0-np.minimum(a, tp0)), 0.0))
+
+def h_eff(th):
+    """radial thickness map: h_of, pushed out at the back so the outer face
+    lands on the stand, plus the seam V (see SEAM_MM)"""
+    h = h_of(th)
+    if STAND_DEG is None: return h
+    th = np.asarray(th, float)
+    x = (math.pi - np.abs(th))/math.radians(SEAM_DEG)   # unwrapped: the tail past the back has x<0
+    v = SEAM_MM*np.clip(x, -1.0, 1.0)*np.clip(3.0-x, 0.0, 1.0)
+    return np.maximum(h, (stand_r(th) - R_IN)/OUTER_FRAC) + v/OUTER_FRAC
 def w_of(th):  return W_BACK + (W_FRONT-W_BACK)*((1+np.cos(th))/2)**BULGE_POW
 
 def bend_verts(v, u_center):
@@ -78,7 +140,11 @@ def bend_verts(v, u_center):
     n = np.floor(w/3 + 0.5)           # index of the nearest band boundary
     d = w - 3*n
     a = (n + d/3.0) * Wd
-    s_r = z/4.0 * h_of(th)            # radial thickness displacement, mm
+    # radial displacement, mm: z/4*h_of, except that at the back the outer face
+    # is pushed out onto the stand (h_eff) with the inner face held fixed --
+    # the thickness between the two faces is stretched linearly
+    h = h_of(th); H = h_eff(th); zi = 4.0*INNER_FRAC; zo = 4.0*OUTER_FRAC
+    s_r = zi/4.0*h + (z-zi)/(zo-zi)*(zo/4.0*H - zi/4.0*h)
     r = R_IN + s_r
     return np.column_stack([r*np.cos(th), r*np.sin(th), a]).astype(np.float32)
 

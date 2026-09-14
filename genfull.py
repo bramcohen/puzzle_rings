@@ -9,12 +9,48 @@ def mf2tm(m):
     mm=m.to_mesh(); return trimesh.Trimesh(np.array(mm.vert_properties,np.float64),np.array(mm.tri_verts),process=False)
 def flat_uc(m):
     v=np.array(m.to_mesh().vert_properties,np.float64); u=(v[:,0]+v[:,1])/2; return (u.min()+u.max())/2
+def imprint_u(V,F,u_c):
+    """split the triangles of the closed mesh (V,F) that straddle the plane
+    u=(x+y)/2=u_c so that it gets vertices exactly on that line; the mesh stays
+    watertight (each crossing edge gets one shared vertex). Used to put the
+    stand's crease -- a kink of the bend map -- exactly on mesh edges, otherwise
+    triangles straddling it would chamfer it."""
+    V=list(map(tuple,V)); d=np.array([(v[0]+v[1])/2-u_c for v in V]); cache={}; out=[]
+    def cut(i,j):
+        key=(min(i,j),max(i,j))
+        if key not in cache:
+            t=d[i]/(d[i]-d[j]); V.append(tuple(np.array(V[i])+t*(np.array(V[j])-np.array(V[i])))); cache[key]=len(V)-1
+        return cache[key]
+    for tri in F:
+        a,b,c=tri; cross=[(i,j) for (i,j) in ((a,b),(b,c),(c,a)) if d[i]*d[j]<0]
+        if not cross: out.append(list(tri)); continue
+        if len(cross)==1:                       # third vertex lies on the plane
+            i,j=cross[0]; k=({a,b,c}-{i,j}).pop(); p=cut(i,j); out+=[[i,p,k],[p,j,k]]
+        else:                                   # one vertex alone on its side
+            alone=[v for v in (a,b,c) if sum(v in e for e in cross)==2][0]
+            k=(a,b,c).index(alone); A,B,C=[(a,b,c)[(k+n)%3] for n in range(3)]
+            p=cut(A,B); q=cut(A,C); out+=[[A,p,q],[p,B,C],[p,C,q]]
+    return np.array(V),np.array(out)
 def bend_mf(m,uc):
-    m=m.refine_to_length(0.6); hs=[]
-    for half in (m ^ R.halfspace_u(uc+2.0,True), m ^ R.halfspace_u(uc-2.0,False)):
-        hm=half.to_mesh(); hv=np.array(hm.vert_properties,np.float64); out=R.bend_verts(hv,uc)
-        hs.append(manifold3d.Manifold(mesh=manifold3d.Mesh(vert_properties=out,tri_verts=np.array(hm.tri_verts)[:,::-1].astype(np.uint32))))
-    return max((hs[0]+hs[1]).decompose(),key=av)
+    """bend the flat band: the tails overlap at the back, so it is cut into two
+    overlapping halves at the front, each bent, and the two unioned. In the
+    front overlap the halves carry identical triangles, and the union of exactly
+    coincident faces is resolved by manifold's symbolic perturbation -- which
+    occasionally pinches the seam (an extra handle), as can the generic overlap
+    of the two tails at the back. So the cut position and the refinement are
+    varied until the result has the expected genus."""
+    k=math.radians(R.WEAVE_DEG)/(UMAX-UMIN); want=m.genus()+1
+    creases=[uc+(s*math.pi+t*R.stand_planes()[4])/k for s in (1,-1) for t in (1,-1)] if STAND else []
+    for att,ov in enumerate((2.0,2.3,1.7,2.6,1.4,2.9,2.15,1.85)):
+        mr=m.refine_to_length(0.6+0.011*att); hs=[]     # a slightly different triangulation each attempt
+        for half in (mr ^ R.halfspace_u(uc+ov,True), mr ^ R.halfspace_u(uc-ov,False)):
+            hm=half.to_mesh(); hv=np.array(hm.vert_properties,np.float64); hf=np.array(hm.tri_verts)
+            for u_c in creases: hv,hf=imprint_u(hv,hf,u_c)
+            hs.append(manifold3d.Manifold(mesh=manifold3d.Mesh(vert_properties=R.bend_verts(hv,uc),tri_verts=hf[:,::-1].astype(np.uint32))))
+        out=max((hs[0]+hs[1]).decompose(),key=av)
+        if out.genus()==want: return out
+    print(f"warning: bent band has genus {out.genus()}, expected {want}: the seam pinched",file=sys.stderr)
+    return out
 
 # ---- the knobs -----------------------------------------------------------
 # Three environment variables tune the clearances; the defaults are the
@@ -31,6 +67,16 @@ GAP  = float(os.environ.get('GAP','0.3'))
 PUFF = float(os.environ.get('PUFF','0.8'))
 FOOT = float(os.environ.get('FOOT','0.38'))
 FOURWAY = os.environ.get('FOURWAY','0')=='1' # four-way outer-corner fix (abandoned; keep off)
+# Print stand. The ring prints standing on its back, which is a cylinder
+# resting on a line, so the whole bottom is an overhang. STAND=1 replaces the
+# back's outer bound with a flat face tangent to the very bottom and, on each
+# side, a plane tangent to the ring where its surface is already STAND_DEG
+# steep, meeting the flat at that angle (an octagon-like section); nothing on
+# the bottom is then shallower than STAND_DEG, so it prints without support.
+# It is done inside the bend map (ring_bend.h_eff), so every band gets it in
+# its own lane with the gap and its rounded edges intact. STAND=0 turns it off.
+STAND     = os.environ.get('STAND','1')=='1'
+STAND_DEG = float(os.environ.get('STAND_DEG','45'))
 DELTA = GAP/2.0 + PUFF                        # every flat face inset by DELTA; one puff restores it
 HW = 2.0 - DELTA
 BT, BB = 4.0-DELTA, DELTA
@@ -44,6 +90,9 @@ _cl=[pt for p in w.paths for pt in w.centerline(p)]
 _us=[x+y for (x,y) in _cl]; _ws=[x-y for (x,y) in _cl]
 UMIN=float(os.environ.get('UMIN', min(_us))); UMAX=float(os.environ.get('UMAX', max(_us)))
 R.U_MIN, R.U_MAX = UMIN, UMAX
+R.STAND_DEG = STAND_DEG if STAND else None
+R.OUTER_FRAC = 1.0-GAP/8.0   # the puffed outer face sits at flat z=GAP/2 ...
+R.INNER_FRAC = GAP/8.0       # ... and the inner face at flat z=4-GAP/2
 R.W_CENTER = (min(_ws)+max(_ws))/2   # axial midline, so bands straddle w=0 when bent
 # Each over/under subtends a fixed arc, so crossings keep the same shape on
 # every pattern. Over/unders sit CROSSING_PITCH apart in u; the weave subtends
@@ -169,4 +218,4 @@ if __name__=="__main__":
     i=int(sys.argv[1]); out=sys.argv[2]
     c=gen(i); bent=bend_mf(c,flat_uc(c)).rotate([0.0,-90.0,0.0])  # stand the ring up
     separate_selfcontacts(mf2tm(bent)).export(out,file_type='stl_ascii')
-    print(f"band{i} vol={av(bent):.0f} GAP={GAP} PUFF={PUFF} FOOT={FOOT} -> {out}")
+    print(f"band{i} vol={av(bent):.0f} GAP={GAP} PUFF={PUFF} FOOT={FOOT} STAND={int(STAND)}/{STAND_DEG} -> {out}")
