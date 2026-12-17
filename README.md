@@ -113,8 +113,11 @@ build plate and nothing on the underside is shallower than 45°.
 3. **Puff** — one morphological close (dilate `2·PUFF`, erode `PUFF`) restores
    the size, rounds every edge — convex *and* interior — and sets the final gap.
 4. **Bend & assemble** — each band's tails are extended to wrap the back of the
-   ring, then it is bent onto the ring radius (`ring_bend.py`). All the bands are
-   concatenated into `<diagram>.stl`.
+   ring, then it is bent onto the ring radius (`ring_bend.py`). The tails are
+   trimmed to leave a hair's-breadth gap at the back, so the band bends in one
+   piece, and the gap is closed by a short plug cut from the same tail and
+   eroded by a few microns, so that the union never has to resolve coincident
+   surfaces. All the bands are concatenated into `<diagram>.stl`.
 5. **Print stand** — the ring prints standing on its back, which would rest on
    a line with the whole bottom overhanging. So the bend's radial map pushes the
    band's outer face out at the back onto a flat tangent to the very bottom and,

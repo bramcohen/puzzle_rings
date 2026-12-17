@@ -45,7 +45,7 @@ INNER_FRAC = 0.0   # ... and its inner face at this one (genfull: GAP/8); the st
 # across the overlap (+-SEAM_DEG of the back): each tail's outer face is
 # pushed out where the other tail ends and pulled in where it ends itself, so
 # the two cross once, transversally, and each tail's end is buried in the other.
-SEAM_MM, SEAM_DEG = 0.03, 3.0
+SEAM_MM, SEAM_DEG = 0.0, 3.0   # off: genfull now closes the ring with a plug instead of overlapping tails
 
 # Minkowski ball: a level-2 icosphere (162 vertices), ~2% support error.
 def _unit_ball_points():
@@ -146,7 +146,7 @@ def bend_verts(v, u_center):
     h = h_of(th); H = h_eff(th); zi = 4.0*INNER_FRAC; zo = 4.0*OUTER_FRAC
     s_r = zi/4.0*h + (z-zi)/(zo-zi)*(zo/4.0*H - zi/4.0*h)
     r = R_IN + s_r
-    return np.column_stack([r*np.cos(th), r*np.sin(th), a]).astype(np.float32)
+    return np.column_stack([r*np.cos(th), r*np.sin(th), a])
 
 def halfspace_u(u_lim, keep_below):
     """solid covering u = (x+y)/2 <= u_lim (or >=) for cutting the flat mesh"""

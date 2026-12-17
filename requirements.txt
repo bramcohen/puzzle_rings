@@ -1,5 +1,5 @@
-manifold3d==3.5.2
-numpy==2.5.2
-scipy==1.18.0
-shapely==2.1.2
-trimesh==5.0.0
+manifold3d==4.0.0
+numpy==2.5.5
+scipy==1.18.1
+shapely==2.2.0
+trimesh==5.2.5

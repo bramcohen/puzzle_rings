@@ -31,26 +31,38 @@ def imprint_u(V,F,u_c):
             k=(a,b,c).index(alone); A,B,C=[(a,b,c)[(k+n)%3] for n in range(3)]
             p=cut(A,B); q=cut(A,C); out+=[[A,p,q],[p,B,C],[p,C,q]]
     return np.array(V),np.array(out)
+def _bend(piece,uc,creases):
+    """bend one flat solid onto the ring: refine, imprint the stand creases,
+    map the vertices. Rebuilt as float64 (Mesh64): as float32, manifold merges
+    vertices of the refined mesh that lie within its float32 tolerance and the
+    piece goes non-manifold before it is even bent -- at real ring sizes the
+    triangles are small enough for that to happen."""
+    hm=piece.refine_to_length(0.6).to_mesh(); hv=np.array(hm.vert_properties,np.float64); hf=np.array(hm.tri_verts)
+    for u_c in creases: hv,hf=imprint_u(hv,hf,u_c)
+    return manifold3d.Manifold(mesh=manifold3d.Mesh64(vert_properties=R.bend_verts(hv,uc),tri_verts=hf[:,::-1].astype(np.uint64)))
 def bend_mf(m,uc):
-    """bend the flat band: the tails overlap at the back, so it is cut into two
-    overlapping halves at the front, each bent, and the two unioned. In the
-    front overlap the halves carry identical triangles, and the union of exactly
-    coincident faces is resolved by manifold's symbolic perturbation -- which
-    occasionally pinches the seam (an extra handle), as can the generic overlap
-    of the two tails at the back. So the cut position and the refinement are
-    varied until the result has the expected genus."""
+    """bend the flat band and close it into a ring. The band's two tails would
+    overlap at the back, and the union of two copies of the same surface (be
+    it the overlapping tails, or two halves sharing identical triangles) is
+    left to manifold's symbolic perturbation, which pinches the seam now and
+    then. So instead: the tails are trimmed to leave a small gap at the back
+    (SEAM_GAP flat units), so the whole band bends in one go into a valid
+    C-shape; then the gap is bridged by a plug -- a short piece of the same
+    tail, eroded by SEAM_EPS (a few microns as printed) so it sits strictly
+    inside both tail ends. Every intersection of the union is then transversal
+    (the tail ends protrude from the plug as two microscopic steps), and the
+    ring comes out with genus 1 by construction."""
     k=math.radians(R.WEAVE_DEG)/(UMAX-UMIN); want=m.genus()+1
     creases=[uc+(s*math.pi+t*R.stand_planes()[4])/k for s in (1,-1) for t in (1,-1)] if STAND else []
-    for att,ov in enumerate((2.0,2.3,1.7,2.6,1.4,2.9,2.15,1.85)):
-        mr=m.refine_to_length(0.6+0.011*att); hs=[]     # a slightly different triangulation each attempt
-        for half in (mr ^ R.halfspace_u(uc+ov,True), mr ^ R.halfspace_u(uc-ov,False)):
-            hm=half.to_mesh(); hv=np.array(hm.vert_properties,np.float64); hf=np.array(hm.tri_verts)
-            for u_c in creases: hv,hf=imprint_u(hv,hf,u_c)
-            hs.append(manifold3d.Manifold(mesh=manifold3d.Mesh(vert_properties=R.bend_verts(hv,uc),tri_verts=hf[:,::-1].astype(np.uint32))))
-        out=max((hs[0]+hs[1]).decompose(),key=av)
-        if out.genus()==want: return out
-    print(f"warning: bent band has genus {out.genus()}, expected {want}: the seam pinched",file=sys.stderr)
+    half=math.pi/k                               # u from the front centre to the back
+    band=m ^ R.halfspace_u(uc+half-SEAM_GAP/2,True) ^ R.halfspace_u(uc-half+SEAM_GAP/2,False)
+    L=SEAM_OVERLAP+SEAM_GAP/2                    # the plug reaches L into each tail
+    plug=(m ^ R.halfspace_u(uc+half+L,True) ^ R.halfspace_u(uc+half-L,False)).minkowski_difference(R.ball(SEAM_EPS))
+    out=max((_bend(band,uc,creases)+_bend(plug,uc,creases)).decompose(),key=av)
+    if out.genus()!=want:
+        print(f"warning: bent band has genus {out.genus()}, expected {want}: the seam pinched",file=sys.stderr)
     return out
+SEAM_GAP, SEAM_OVERLAP, SEAM_EPS = 0.1, 0.6, 0.03   # flat units; the tails extend 0.75 past the back, so SEAM_OVERLAP+SEAM_GAP/2 <= 0.75
 
 # ---- the knobs -----------------------------------------------------------
 # Three environment variables tune the clearances; the defaults are the
